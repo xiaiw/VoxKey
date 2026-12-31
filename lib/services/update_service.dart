@@ -9,7 +9,7 @@ const String kAppVersion = '1.0.0';
 /// 用户建仓后把这里改成自己的仓库即可，例如：
 /// const String kUpdateRepo = 'yourname/voxkey';
 /// 留空时「检查更新」会提示尚未配置仓库地址，不会报错、不会崩溃。
-const String kUpdateRepo = '';
+const String kUpdateRepo = 'xiaiw/VoxKey';
 
 enum UpdateStatus {
   /// 未配置仓库地址
