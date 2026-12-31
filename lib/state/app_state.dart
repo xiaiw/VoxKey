@@ -347,6 +347,7 @@ class AppState extends ChangeNotifier {
 
       final goneName =
           firstGone ?? (removedNames.isNotEmpty ? removedNames.first : '');
+      await _ensureSingleAutoPause();
       _scheduleSave();
       if (pairChanged && bothGone) {
         toast = t('toast.bothAppsGone');
@@ -528,6 +529,8 @@ class AppState extends ChangeNotifier {
       )
         ..pid = s.pid
         ..exePath = s.exePath;
+      // 音乐、视频类程序默认勾上「低音 0% 时自动暂停」，不用每次手动勾
+      if (isMediaApp(b)) b.autoPauseOnZero = true;
       bindings.add(b);
       added++;
     }
@@ -539,6 +542,7 @@ class AppState extends ChangeNotifier {
     toast = blocked
         ? t('toast.addedMax', {'n': added})
         : t('toast.added', {'n': added});
+    await _ensureSingleAutoPause();
     await _afterChange();
   }
 
@@ -555,6 +559,7 @@ class AppState extends ChangeNotifier {
           s.processName.toLowerCase() == binding.processName.toLowerCase());
     }
     sequences.removeWhere((s) => s.steps.isEmpty && s.key == null);
+    await _ensureSingleAutoPause();
     await _afterChange();
   }
 
@@ -655,6 +660,18 @@ class AppState extends ChangeNotifier {
       toast = t('toast.paused', {'name': binding.displayName});
       notifyListeners();
     }
+  }
+
+  /// 管理列表只剩一个程序时，默认让它「低音 0% 时自动暂停」
+  ///
+  /// 只剩一个程序说明按键已经缺一半，这时候最容易出现「低音 0% 但还在响」，
+  /// 所以替它勾上；用户之后手动取消勾选不会再被强行改回来。
+  Future<void> _ensureSingleAutoPause() async {
+    if (bindings.length != 1) return;
+    final only = bindings.first;
+    if (only.autoPauseOnZero) return;
+    only.autoPauseOnZero = true;
+    await _syncMediaFor(only);
   }
 
   Future<void> setAutoPause(AppBinding binding, bool value) async {
