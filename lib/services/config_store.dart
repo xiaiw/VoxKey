@@ -26,6 +26,12 @@ class AppConfig {
   /// 界面语言代码：zh_CN / zh_TW / en / ja / ko
   String language;
 
+  /// 程序被关掉后没来得及还原的音量：进程名（小写）→ 0-100
+  ///
+  /// 程序退出时它的音频会话跟着消失，音量已经设不回去；
+  /// 先记在这里，等它下次启动再补设，否则 Windows 会记住压低的音量。
+  Map<String, double> pendingVolumeRestore;
+
   AppConfig({
     this.mode = 1,
     this.step = 10,
@@ -33,9 +39,11 @@ class AppConfig {
     List<AppBinding>? bindings,
     List<ActionSequence>? sequences,
     List<KeyPair>? pairs,
+    Map<String, double>? pendingVolumeRestore,
   })  : bindings = bindings ?? <AppBinding>[],
         sequences = sequences ?? <ActionSequence>[],
-        pairs = pairs ?? <KeyPair>[];
+        pairs = pairs ?? <KeyPair>[],
+        pendingVolumeRestore = pendingVolumeRestore ?? <String, double>{};
 
   Map<String, dynamic> toJson() => {
         'version': currentVersion,
@@ -45,6 +53,7 @@ class AppConfig {
         'bindings': bindings.map((b) => b.toJson()).toList(),
         'sequences': sequences.map((s) => s.toJson()).toList(),
         'pairs': pairs.map((p) => p.toJson()).toList(),
+        'pendingVolumeRestore': pendingVolumeRestore,
       };
 
   factory AppConfig.fromJson(Map<String, dynamic> json) {
@@ -177,6 +186,19 @@ class AppConfig {
       });
     }
 
+    // 程序退出后没来得及还原的音量：进程名 → 0-100
+    final pendingVolumeRestore = <String, double>{};
+    final rawPending = json['pendingVolumeRestore'];
+    if (rawPending is Map) {
+      for (final entry in rawPending.entries) {
+        final key = entry.key.toString().trim().toLowerCase();
+        final value = entry.value;
+        if (key.isEmpty || value is! num) continue;
+        pendingVolumeRestore[key] =
+            value.toDouble().clamp(0.0, 100.0).toDouble();
+      }
+    }
+
     return AppConfig(
       mode: mode == 2 ? 2 : 1,
       step: step.clamp(1, 50).toDouble(),
@@ -184,6 +206,7 @@ class AppConfig {
       bindings: list,
       sequences: sequences,
       pairs: pairs,
+      pendingVolumeRestore: pendingVolumeRestore,
     );
   }
 }

@@ -731,6 +731,13 @@ const Map<String, List<String>> _table = <String, List<String>>{
     '{name} は終了しました · バインド解除',
     '{name} 종료됨 · 바인딩 해제',
   ],
+  'toast.volumeRestored': [
+    '{name} 已重新启动 · 音量恢复到原来的 {v}%',
+    '{name} 已重新啟動 · 音量還原到原本的 {v}%',
+    '{name} reopened · volume back to {v}%',
+    '{name} が再起動しました · 音量を元の {v}% に戻しました',
+    '{name} 다시 실행됨 · 볼륨을 원래 {v}%로 되돌렸습니다',
+  ],
   'toast.activateFail': [
     '（窗口切换失败，程序可能已最小化到托盘）',
     '（視窗切換失敗，程式可能已最小化到系統匣）',

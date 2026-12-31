@@ -124,6 +124,9 @@ class AppState extends ChangeNotifier {
   /// 由本工具主动暂停播放的程序
   final Set<String> _autoPaused = <String>{};
 
+  /// 程序重开后补设音量的重试次数：一直设不上就放弃，避免无休止轮询
+  final Map<String, int> _pendingRestoreTries = <String, int>{};
+
   bool _runningSequence = false;
 
   /// 当前界面语言
@@ -238,13 +241,18 @@ class AppState extends ChangeNotifier {
     super.dispose();
   }
 
-  /// 每 1.8 秒看一眼绑定的程序还在不在
+  /// 每 1.8 秒看一眼：绑定的程序还在不在、有没有程序重开后要补设音量
   void _startAliveWatch() {
     _aliveTimer?.cancel();
     _aliveTimer = Timer.periodic(
       const Duration(milliseconds: 1800),
-      (_) => unawaited(_watchBoundApps()),
+      (_) => unawaited(_tickAlive()),
     );
+  }
+
+  Future<void> _tickAlive() async {
+    await _restorePendingVolumes();
+    await _watchBoundApps();
   }
 
   /// 绑定的程序被关掉时：解除这条绑定、把另一个程序的音量还原
@@ -315,6 +323,7 @@ class AppState extends ChangeNotifier {
           firstGone ??= binding?.displayName ?? name;
           pair.dropProcess(name);
           _autoPaused.remove(name);
+          await _rememberPendingRestore(name);
         }
         bothGone = kept.isEmpty;
         pairChanged = true;
@@ -352,6 +361,68 @@ class AppState extends ChangeNotifier {
     } finally {
       _checkingAlive = false;
     }
+  }
+
+  /// 程序已经退出时，音量其实设不回去了（音频会话跟着一起消失）
+  ///
+  /// 先把「它本来该有的音量」记下来，等它下次启动再补设；
+  /// 不记的话 Windows 会把这个压低的音量当成它的记忆值，重开还是小声。
+  Future<void> _rememberPendingRestore(String processName) async {
+    if (processName.isEmpty) return;
+    final key = processName.toLowerCase();
+    if (_config.pendingVolumeRestore.containsKey(key)) return;
+    final original = await NativeBridge.originalVolume(processName);
+    if (original == null) return;
+    // 会话还在的话能直接设回去，就不用等它下次启动
+    final restored = await NativeBridge.restoreVolume(processName);
+    if (restored != null) return;
+    _config.pendingVolumeRestore[key] = original.clamp(0.0, 100.0).toDouble();
+  }
+
+  /// 之前被关掉的程序又启动了：把音量补设回它原来的值
+  ///
+  /// 只补音量，不碰播放状态；设不上（刚启动还没建音频会话）就等下一轮。
+  Future<void> _restorePendingVolumes() async {
+    if (_config.pendingVolumeRestore.isEmpty || busy) return;
+    final finished = <String>[];
+    final dropped = <String>[];
+    var lastValue = 0.0;
+    for (final entry
+        in Map<String, double>.from(_config.pendingVolumeRestore).entries) {
+      final name = entry.key;
+      if (!await NativeBridge.isProcessRunning(name)) continue;
+      final tries = (_pendingRestoreTries[name] ?? 0) + 1;
+      _pendingRestoreTries[name] = tries;
+      if (tries > 120) {
+        // 程序在跑却一直建不出音频会话（比如根本没出声），不再等它
+        dropped.add(name);
+        continue;
+      }
+      if (!await NativeBridge.applyVolumeRestore(name, entry.value)) continue;
+      finished.add(name);
+      lastValue = entry.value;
+    }
+    for (final name in dropped) {
+      _config.pendingVolumeRestore.remove(name);
+      _pendingRestoreTries.remove(name);
+    }
+    if (finished.isEmpty) {
+      if (dropped.isNotEmpty) _scheduleSave();
+      return;
+    }
+    for (final name in finished) {
+      _config.pendingVolumeRestore.remove(name);
+      _pendingRestoreTries.remove(name);
+    }
+    await refreshSessions(syncVolume: true, silent: true);
+    final shown = finished.last;
+    final binding = findBinding(shown);
+    toast = t('toast.volumeRestored', {
+      'name': binding?.displayName ?? shown,
+      'v': lastValue.round().toString(),
+    });
+    _scheduleSave();
+    notifyListeners();
   }
 
   // ------------------------------------------------------------ 会话枚举

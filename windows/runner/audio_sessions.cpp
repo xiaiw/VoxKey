@@ -395,6 +395,48 @@ bool RestoreOriginalVolume(const std::wstring& process_name,
   return ok;
 }
 
+// 读出某个程序「被改动之前」的音量记录，但保留这个记录
+//
+// 程序已经退出、音频会话跟着消失时才需要：这时候音量已经设不回去了，
+// 只能拿这个值等它下次启动再补设，否则 Windows 会把压低的音量当成它的记忆值。
+bool PeekOriginalVolume(const std::wstring& process_name,
+                        float* out_volume) {
+  if (process_name.empty()) {
+    return false;
+  }
+  const std::wstring lower = LowerOf(process_name);
+  std::lock_guard<std::mutex> guard(ManagedMutex());
+  auto it = OriginalVolumes().find(lower);
+  if (it == OriginalVolumes().end()) {
+    return false;
+  }
+  if (out_volume != nullptr) {
+    *out_volume = it->second;
+  }
+  return true;
+}
+
+// 程序重新启动后，把它的音量补设成 target（0-1）
+//
+// 设上之后把这个值记成「被改动之前的音量」：后面再被选进来绑定，
+// 原值就是对的，不会把上次压低的音量当成原值。
+bool ApplyVolumeRestore(const std::wstring& process_name, float target) {
+  if (process_name.empty()) {
+    return false;
+  }
+  const std::wstring lower = LowerOf(process_name);
+  Restoring() = true;
+  const bool ok = SetSessionVolume(0, process_name, target);
+  Restoring() = false;
+  if (!ok) {
+    return false;
+  }
+  std::lock_guard<std::mutex> guard(ManagedMutex());
+  OriginalVolumes()[lower] = target;
+  ManagedNames().erase(lower);
+  return true;
+}
+
 bool SetSessionMute(DWORD pid, const std::wstring& process_name, bool muted) {
   bool applied = false;
   WalkSessions([&](DWORD session_pid, IAudioSessionControl2* control,

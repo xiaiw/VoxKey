@@ -164,6 +164,43 @@ class NativeBridge {
     }
   }
 
+  /// 读出某个程序「被改动之前」的音量（percent 0-100，读后记录仍保留）
+  ///
+  /// 程序已经退出、会话跟着消失时用：这时候音量设不回去，
+  /// 只能等它下次启动时用 [applyVolumeRestore] 补设。
+  static Future<double?> originalVolume(String processName) async {
+    if (!isWindows) return null;
+    try {
+      final v = await _method.invokeMethod<double>('originalVolume', {
+        'processName': processName,
+      });
+      return v;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// 程序重新启动后，把被压低的音量补设成 [percent]（0-100）
+  static Future<bool> applyVolumeRestore(
+    String processName,
+    double percent,
+  ) async {
+    if (!isWindows) return false;
+    try {
+      final ok = await _method.invokeMethod<bool>('applyVolumeRestore', {
+        'processName': processName,
+        'volume': (percent.clamp(0.0, 100.0)) / 100.0,
+      });
+      return ok ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// 绑定的程序还在运行吗（用来发现「程序已经被关掉了」）
   static Future<bool> isProcessRunning(
     String processName, {

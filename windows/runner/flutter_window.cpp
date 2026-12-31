@@ -477,6 +477,36 @@ void FlutterWindow::HandleMethodCall(
     return;
   }
 
+  // 读出「被改动之前」的音量记录（读后仍保留），程序已退出时靠它决定下次补设多少
+  if (method == "originalVolume") {
+    if (args == nullptr) {
+      result->Error("bad_args", "缺少参数");
+      return;
+    }
+    const std::wstring name = ReadWideString(*args, "processName");
+    float original = 0.0f;
+    if (PeekOriginalVolume(name, &original)) {
+      result->Success(
+          flutter::EncodableValue(static_cast<double>(original) * 100.0));
+    } else {
+      result->Success();
+    }
+    return;
+  }
+
+  // 程序被关掉又重开之后，把它被压低的音量补设回来
+  if (method == "applyVolumeRestore") {
+    if (args == nullptr) {
+      result->Error("bad_args", "缺少参数");
+      return;
+    }
+    const std::wstring name = ReadWideString(*args, "processName");
+    const double volume = ReadDouble(*args, "volume", 1.0);
+    const bool ok = ApplyVolumeRestore(name, static_cast<float>(volume));
+    result->Success(flutter::EncodableValue(ok));
+    return;
+  }
+
   // 绑定的程序还在不在（用于自动发现「程序已经被关掉」）
   if (method == "isProcessRunning") {
     if (args == nullptr) {

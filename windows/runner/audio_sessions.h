@@ -33,6 +33,13 @@ int RestoreManagedVolumes();
 // 只改音量，不碰播放状态：媒体程序该暂停还暂停
 bool RestoreOriginalVolume(const std::wstring& process_name, float* out_volume);
 
+// 读出某个程序「被改动之前」的音量记录但不消费它（0-1）；没有记录返回 false
+bool PeekOriginalVolume(const std::wstring& process_name, float* out_volume);
+
+// 程序退出、会话消失后，等它重新启动时把音量补设成 target（0-1）
+// 补设过程不会被记成新的「原值」，也不会把它加进退出时需要恢复的名单
+bool ApplyVolumeRestore(const std::wstring& process_name, float target);
+
 // 这个程序是否还在运行（优先按 PID，PID 对不上时按进程名扫描）
 bool IsProcessRunning(DWORD pid, const std::wstring& process_name);
 
