@@ -255,22 +255,33 @@ class AppState extends ChangeNotifier {
     if (_checkingAlive || busy || mode != 1) return;
     _checkingAlive = true;
     try {
+      // 1) 已经选进列表的程序，逐个确认还在不在
       final aliveByName = <String, bool>{};
-      for (final pair in List<KeyPair>.from(pairs)) {
-        for (final name in [pair.a, pair.b]) {
-          if (name == null || name.isEmpty) continue;
-          if (aliveByName.containsKey(name)) continue;
-          final binding = findBinding(name);
-          aliveByName[name] =
-              await NativeBridge.isProcessRunning(name, pid: binding?.pid);
-        }
+      for (final b in List<AppBinding>.from(bindings)) {
+        aliveByName[b.processName] =
+            await NativeBridge.isProcessRunning(b.processName, pid: b.pid);
       }
       if (aliveByName.isEmpty) return;
 
-      var changed = false;
+      bool isAlive(String name) {
+        final lower = name.toLowerCase();
+        for (final entry in aliveByName.entries) {
+          if (entry.key.toLowerCase() == lower) return entry.value;
+        }
+        return true; // 名单里查不到就当它还在，不轻举妄动
+      }
+
+      final deadLower = <String>{
+        for (final entry in aliveByName.entries)
+          if (entry.value == false) entry.key.toLowerCase()
+      };
+      if (deadLower.isEmpty) return;
+
+      // 2) 按键对：把关掉的程序摘掉，给还活着的那个还原音量
+      var pairChanged = false;
+      var bothGone = false;
       String? firstGone;
       String? firstKept;
-      var bothGone = false;
 
       for (final pair in List<KeyPair>.from(pairs)) {
         if (pair.key == null || !pair.key!.isValid) continue;
@@ -278,15 +289,14 @@ class AppState extends ChangeNotifier {
         final kept = <String>[];
         for (final name in [pair.a, pair.b]) {
           if (name == null || name.isEmpty) continue;
-          if (aliveByName[name] == false) {
-            dead.add(name);
-          } else {
+          if (isAlive(name)) {
             kept.add(name);
+          } else {
+            dead.add(name);
           }
         }
         if (dead.isEmpty) continue;
 
-        // 先给还活着的那个还原音量，再摘掉已经关掉的那个
         for (final name in kept) {
           final restored = await NativeBridge.restoreVolume(name);
           final binding = findBinding(name);
@@ -302,27 +312,39 @@ class AppState extends ChangeNotifier {
         }
         for (final name in dead) {
           final binding = findBinding(name);
+          firstGone ??= binding?.displayName ?? name;
           pair.dropProcess(name);
           _autoPaused.remove(name);
-          firstGone ??= binding?.displayName ?? name;
         }
         bothGone = kept.isEmpty;
-        changed = true;
+        pairChanged = true;
       }
 
-      if (!changed) return;
+      // 3) 程序列表：把已经关掉的摘掉，卡片跟着消失，
+      //    界面上才看得出「已经解绑」；重开后再从「检测并选择」选回来
+      final removedNames = <String>[];
+      for (final b in List<AppBinding>.from(_config.bindings)) {
+        if (deadLower.contains(b.processName.toLowerCase())) {
+          removedNames.add(b.displayName);
+          _config.bindings.remove(b);
+        }
+      }
+
+      if (removedNames.isEmpty && !pairChanged) return;
 
       // 两个程序都没了，这条绑定已经没有意义，连按键一起释放
-      pairs.removeWhere((p) =>
-          (p.a == null || p.a!.isEmpty) && (p.b == null || p.b!.isEmpty));
+      pairs.removeWhere(
+          (p) => (p.a == null || p.a!.isEmpty) && (p.b == null || p.b!.isEmpty));
+
+      final goneName =
+          firstGone ?? (removedNames.isNotEmpty ? removedNames.first : '');
       _scheduleSave();
-      if (bothGone) {
+      if (pairChanged && bothGone) {
         toast = t('toast.bothAppsGone');
+      } else if (firstKept != null) {
+        toast = t('toast.appGone', {'name': goneName, 'kept': firstKept});
       } else {
-        toast = t('toast.appGone', {
-          'name': firstGone ?? '',
-          'kept': firstKept ?? '',
-        });
+        toast = t('toast.appUnbound', {'name': goneName});
       }
       notifyListeners();
       await applyHotkeys(silent: true);

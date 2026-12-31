@@ -724,6 +724,13 @@ const Map<String, List<String>> _table = <String, List<String>>{
     '両方のアプリが終了しました。バインドとキーを解除しました',
     '두 앱 모두 종료되어 바인딩과 키를 해제했습니다',
   ],
+  'toast.appUnbound': [
+    '{name} 已退出 · 已解除绑定',
+    '{name} 已結束 · 已解除綁定',
+    '{name} has exited · unbound',
+    '{name} は終了しました · バインド解除',
+    '{name} 종료됨 · 바인딩 해제',
+  ],
   'toast.activateFail': [
     '（窗口切换失败，程序可能已最小化到托盘）',
     '（視窗切換失敗，程式可能已最小化到系統匣）',
