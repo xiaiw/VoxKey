@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// 当前正式发布版本。改版本时同步修改 pubspec.yaml 的 version。
-const String kAppVersion = '1.0.0';
+const String kAppVersion = '1.0.1';
 
 /// 更新检查所用的 GitHub 仓库，格式为 `owner/repo`。
 ///

@@ -6,8 +6,11 @@
 #include <wrl/client.h>
 
 #include <functional>
+#include <map>
 #include <mutex>
 #include <set>
+
+#include <tlhelp32.h>
 
 namespace {
 
@@ -22,6 +25,48 @@ std::mutex& ManagedMutex() {
 std::set<std::wstring>& ManagedNames() {
   static std::set<std::wstring> names;
   return names;
+}
+
+// 第一次介入某个程序音量之前，它当时的音量值（小写进程名 -> 0~1）
+// 退出工具或程序退出时按这个值还原，而不是一律拉满到 100%
+std::map<std::wstring, float>& OriginalVolumes() {
+  static std::map<std::wstring, float> volumes;
+  return volumes;
+}
+
+// 还原过程中不要再记录新的「原值」，否则会把还原后的音量当成原值存下来
+bool& Restoring() {
+  static bool restoring = false;
+  return restoring;
+}
+
+std::wstring LowerOf(const std::wstring& name) {
+  std::wstring lower = name;
+  if (!lower.empty()) {
+    ::CharLowerBuffW(lower.data(), static_cast<DWORD>(lower.size()));
+  }
+  return lower;
+}
+
+// 记下这个程序在「被本工具改动之前」的音量，只记第一次
+void RememberOriginalVolume(const std::wstring& process_name,
+                            ISimpleAudioVolume* audio_volume) {
+  if (process_name.empty() || audio_volume == nullptr || Restoring()) {
+    return;
+  }
+  const std::wstring lower = LowerOf(process_name);
+  {
+    std::lock_guard<std::mutex> guard(ManagedMutex());
+    if (OriginalVolumes().find(lower) != OriginalVolumes().end()) {
+      return;
+    }
+  }
+  float current = 1.0f;
+  if (FAILED(audio_volume->GetMasterVolume(&current))) {
+    current = 1.0f;
+  }
+  std::lock_guard<std::mutex> guard(ManagedMutex());
+  OriginalVolumes()[lower] = current;
 }
 
 // 每个线程调用 COM 前初始化一次，析构时成对释放
@@ -247,9 +292,15 @@ bool SetSessionVolume(DWORD pid, const std::wstring& process_name,
     if (!Matches(session_pid, control, pid, process_name)) {
       return;
     }
+    // 动它之前先把原始音量记下来，之后要能还原成这个值
+    std::wstring effective = process_name;
+    if (effective.empty() && session_pid != 0) {
+      effective = FileNameOf(ProcessImagePath(session_pid));
+    }
+    RememberOriginalVolume(effective, audio_volume);
     if (SUCCEEDED(audio_volume->SetMasterVolume(volume, nullptr))) {
       applied = true;
-      // 记下真正被改过音量的进程，退出时好恢复 100%
+      // 记下真正被改过音量的进程，退出时好恢复
       if (!process_name.empty()) {
         RememberManagedProcess(process_name);
       } else if (session_pid != 0) {
@@ -284,15 +335,64 @@ int RestoreManagedVolumes() {
   }
 
   int restored = 0;
+  Restoring() = true;
   for (const auto& name : names) {
-    if (SetSessionVolume(0, name, 1.0f)) {
+    float target = 1.0f;
+    {
+      std::lock_guard<std::mutex> guard(ManagedMutex());
+      auto it = OriginalVolumes().find(name);
+      if (it != OriginalVolumes().end()) {
+        target = it->second;
+        OriginalVolumes().erase(it);
+      }
+    }
+    if (SetSessionVolume(0, name, target)) {
       ++restored;
     }
     // 恢复过程本身不应再往管理列表里写
     std::lock_guard<std::mutex> guard(ManagedMutex());
     ManagedNames().erase(name);
   }
+  Restoring() = false;
   return restored;
+}
+
+// 单个程序还原成「被本工具改动之前」的音量（程序退出、解除绑定时用）
+//
+// 只调音量，不碰播放状态：媒体程序原来暂停就还是暂停，
+// 不会因为这次还原就把声音放出来。
+bool RestoreOriginalVolume(const std::wstring& process_name,
+                           float* out_volume) {
+  if (process_name.empty()) {
+    return false;
+  }
+  const std::wstring lower = LowerOf(process_name);
+  float target = 1.0f;
+  bool has_record = false;
+  {
+    std::lock_guard<std::mutex> guard(ManagedMutex());
+    auto it = OriginalVolumes().find(lower);
+    if (it != OriginalVolumes().end()) {
+      target = it->second;
+      has_record = true;
+      OriginalVolumes().erase(it);
+    }
+    ManagedNames().erase(lower);
+  }
+  if (!has_record) {
+    return false;
+  }
+  Restoring() = true;
+  const bool ok = SetSessionVolume(0, process_name, target);
+  Restoring() = false;
+  if (ok) {
+    std::lock_guard<std::mutex> guard(ManagedMutex());
+    ManagedNames().erase(lower);
+    if (out_volume != nullptr) {
+      *out_volume = target;
+    }
+  }
+  return ok;
 }
 
 bool SetSessionMute(DWORD pid, const std::wstring& process_name, bool muted) {
@@ -338,4 +438,56 @@ bool GetSessionVolume(DWORD pid, const std::wstring& process_name,
     found = true;
   });
   return found;
+}
+
+// 这个程序还在跑吗？优先按 PID 精确判断，PID 失效时退化成按进程名扫描
+// （程序重启会换 PID，只认 PID 会把重开的程序误判成「已经退出了」）
+bool IsProcessRunning(DWORD pid, const std::wstring& process_name) {
+  if (pid != 0) {
+    HANDLE handle =
+        ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (handle != nullptr) {
+      DWORD code = 0;
+      const bool alive =
+          ::GetExitCodeProcess(handle, &code) && code == STILL_ACTIVE;
+      ::CloseHandle(handle);
+      if (alive) {
+        if (process_name.empty()) {
+          return true;
+        }
+        const std::wstring actual = FileNameOf(ProcessImagePath(pid));
+        if (actual.empty() || IEquals(actual, process_name)) {
+          return true;
+        }
+      }
+    }
+  }
+  if (process_name.empty()) {
+    return false;
+  }
+
+  HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  PROCESSENTRY32W entry;
+  entry.dwSize = sizeof(entry);
+  bool matched = false;
+  if (::Process32FirstW(snapshot, &entry)) {
+    do {
+      const std::wstring name = entry.szExeFile;
+      if (IEquals(name, process_name)) {
+        matched = true;
+        break;
+      }
+      // 兼容「带 .exe」与「不带 .exe」两种写法
+      if (name.size() > 4 &&
+          IEquals(name.substr(0, name.size() - 4), process_name)) {
+        matched = true;
+        break;
+      }
+    } while (::Process32NextW(snapshot, &entry));
+  }
+  ::CloseHandle(snapshot);
+  return matched;
 }

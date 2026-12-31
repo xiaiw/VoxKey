@@ -26,8 +26,15 @@ bool SetSessionVolume(DWORD pid, const std::wstring& process_name, float volume)
 // 本工具调过音量的进程名（退出时用来恢复默认音量）
 void RememberManagedProcess(const std::wstring& process_name);
 
-// 把本工具管理过的所有程序音量恢复为 100%，返回恢复成功的进程数
+// 把本工具管理过的所有程序音量还原成「被改动之前」的值，返回恢复成功的进程数
 int RestoreManagedVolumes();
+
+// 把单个程序还原成被改动之前的音量；成功时 out_volume 带出还原后的值（0-1）
+// 只改音量，不碰播放状态：媒体程序该暂停还暂停
+bool RestoreOriginalVolume(const std::wstring& process_name, float* out_volume);
+
+// 这个程序是否还在运行（优先按 PID，PID 对不上时按进程名扫描）
+bool IsProcessRunning(DWORD pid, const std::wstring& process_name);
 
 // 按 PID（优先）或进程名（回退）设置会话静音
 bool SetSessionMute(DWORD pid, const std::wstring& process_name, bool muted);

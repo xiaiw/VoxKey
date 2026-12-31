@@ -146,6 +146,43 @@ class NativeBridge {
     }
   }
 
+  /// 把某个程序还原成「被本工具改动之前」的音量（percent 0-100）
+  ///
+  /// 只改音量，不动播放状态：媒体程序原来暂停就还是暂停。
+  /// 返回还原后的音量；没有记录或程序已退出时返回 null。
+  static Future<double?> restoreVolume(String processName) async {
+    if (!isWindows) return null;
+    try {
+      final v = await _method.invokeMethod<double>('restoreVolume', {
+        'processName': processName,
+      });
+      return v;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// 绑定的程序还在运行吗（用来发现「程序已经被关掉了」）
+  static Future<bool> isProcessRunning(
+    String processName, {
+    int? pid,
+  }) async {
+    if (!isWindows) return false;
+    try {
+      final alive = await _method.invokeMethod<bool>('isProcessRunning', {
+        'pid': pid ?? 0,
+        'processName': processName,
+      });
+      return alive ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// 重建全部全局热键：[热键ID -> 组合键]（支持修饰键）
   static Future<List<HotkeyResult>> applyHotkeys(
       Map<int, HotkeyCombo> hotkeys) async {

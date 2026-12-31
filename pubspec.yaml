@@ -1,7 +1,7 @@
 ﻿name: voxkey
 description: "VoxKey - Windows 单程序音量控制工具（按进程 WASAPI 会话调音量 + 全局热键预设切换）"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.10.3

@@ -460,6 +460,36 @@ void FlutterWindow::HandleMethodCall(
     return;
   }
 
+  // 把某个程序还原成「被本工具改动之前」的音量：只改音量，不动播放状态
+  if (method == "restoreVolume") {
+    if (args == nullptr) {
+      result->Error("bad_args", "缺少参数");
+      return;
+    }
+    const std::wstring name = ReadWideString(*args, "processName");
+    float restored = 0.0f;
+    if (RestoreOriginalVolume(name, &restored)) {
+      result->Success(
+          flutter::EncodableValue(static_cast<double>(restored) * 100.0));
+    } else {
+      result->Success();
+    }
+    return;
+  }
+
+  // 绑定的程序还在不在（用于自动发现「程序已经被关掉」）
+  if (method == "isProcessRunning") {
+    if (args == nullptr) {
+      result->Error("bad_args", "缺少参数");
+      return;
+    }
+    const int pid = ReadInt(*args, "pid");
+    const std::wstring name = ReadWideString(*args, "processName");
+    const bool alive = IsProcessRunning(static_cast<DWORD>(pid), name);
+    result->Success(flutter::EncodableValue(alive));
+    return;
+  }
+
   if (method == "applyHotkeys") {
     std::vector<HotkeySpec> hotkeys;
     const flutter::EncodableValue* raw =

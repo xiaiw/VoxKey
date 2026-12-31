@@ -703,6 +703,27 @@ const Map<String, List<String>> _table = <String, List<String>>{
     '{key} → {name} に切り替え：{a} 高音 {v1}% · {b} 低音 {v2}%',
     '{key} → {name}(으)로 전환: {a} 고음 {v1}% · {b} 저음 {v2}%',
   ],
+  'toast.pairMissingApp': [
+    '缺少绑定程序：请重新选择要管理的程序',
+    '缺少綁定程式：請重新選擇要管理的程式',
+    'A bound app is missing — please pick the app again',
+    'バインドしたアプリが見つかりません。アプリを選び直してください',
+    '바인딩된 앱이 없습니다. 앱을 다시 선택하세요',
+  ],
+  'toast.appGone': [
+    '{name} 已退出 · 已解除绑定 · {kept} 音量已还原',
+    '{name} 已結束 · 已解除綁定 · {kept} 音量已還原',
+    '{name} has exited · unbound · {kept} volume restored',
+    '{name} は終了しました · バインド解除 · {kept} の音量を戻しました',
+    '{name} 종료됨 · 바인딩 해제 · {kept} 볼륨 복원됨',
+  ],
+  'toast.bothAppsGone': [
+    '两个程序都已退出，绑定和按键已清除',
+    '兩個程式都已結束，綁定和按鍵已清除',
+    'Both apps have exited — binding and key cleared',
+    '両方のアプリが終了しました。バインドとキーを解除しました',
+    '두 앱 모두 종료되어 바인딩과 키를 해제했습니다',
+  ],
   'toast.activateFail': [
     '（窗口切换失败，程序可能已最小化到托盘）',
     '（視窗切換失敗，程式可能已最小化到系統匣）',

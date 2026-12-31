@@ -109,6 +109,8 @@ class AppState extends ChangeNotifier {
   StreamSubscription<HotkeyEvent>? _sub;
   Map<int, _HotkeyTarget> _idMap = {};
   Timer? _saveTimer;
+  Timer? _aliveTimer;
+  bool _checkingAlive = false;
 
   /// VK -> 被占用的组合键标签（键盘图 tooltip 用）
   Map<int, List<String>> takenCombosByVk = <int, List<String>>{};
@@ -155,7 +157,8 @@ class AppState extends ChangeNotifier {
     final set = <int>{};
     if (mode == 1) {
       for (final p in pairs) {
-        if (p.isBound) set.add(p.key!.vk);
+        // 程序被关掉后按键仍然占用着，这里也要算成已占用
+        if (p.key != null && p.key!.isValid) set.add(p.key!.vk);
       }
     } else {
       for (final b in bindings) {
@@ -222,6 +225,7 @@ class AppState extends ChangeNotifier {
     await refreshSessions(syncVolume: true, silent: true);
     await probeOccupiedKeys(silent: true);
     await applyHotkeys(silent: true);
+    _startAliveWatch();
     notifyListeners();
   }
 
@@ -229,8 +233,103 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _sub?.cancel();
     _saveTimer?.cancel();
+    _aliveTimer?.cancel();
     NativeBridge.clearHotkeys();
     super.dispose();
+  }
+
+  /// 每 1.8 秒看一眼绑定的程序还在不在
+  void _startAliveWatch() {
+    _aliveTimer?.cancel();
+    _aliveTimer = Timer.periodic(
+      const Duration(milliseconds: 1800),
+      (_) => unawaited(_watchBoundApps()),
+    );
+  }
+
+  /// 绑定的程序被关掉时：解除这条绑定、把另一个程序的音量还原
+  ///
+  /// 还原只动音量，不碰播放状态：视频、音乐程序原来暂停就还是暂停。
+  /// 按键本身保留下来，之后按下去只提示「缺少绑定程序」。
+  Future<void> _watchBoundApps() async {
+    if (_checkingAlive || busy || mode != 1) return;
+    _checkingAlive = true;
+    try {
+      final aliveByName = <String, bool>{};
+      for (final pair in List<KeyPair>.from(pairs)) {
+        for (final name in [pair.a, pair.b]) {
+          if (name == null || name.isEmpty) continue;
+          if (aliveByName.containsKey(name)) continue;
+          final binding = findBinding(name);
+          aliveByName[name] =
+              await NativeBridge.isProcessRunning(name, pid: binding?.pid);
+        }
+      }
+      if (aliveByName.isEmpty) return;
+
+      var changed = false;
+      String? firstGone;
+      String? firstKept;
+      var bothGone = false;
+
+      for (final pair in List<KeyPair>.from(pairs)) {
+        if (pair.key == null || !pair.key!.isValid) continue;
+        final dead = <String>[];
+        final kept = <String>[];
+        for (final name in [pair.a, pair.b]) {
+          if (name == null || name.isEmpty) continue;
+          if (aliveByName[name] == false) {
+            dead.add(name);
+          } else {
+            kept.add(name);
+          }
+        }
+        if (dead.isEmpty) continue;
+
+        // 先给还活着的那个还原音量，再摘掉已经关掉的那个
+        for (final name in kept) {
+          final restored = await NativeBridge.restoreVolume(name);
+          final binding = findBinding(name);
+          if (binding != null) {
+            if (restored != null) {
+              binding.volume = restored.clamp(0.0, 100.0).toDouble();
+            }
+            firstKept ??= binding.displayName;
+          } else {
+            firstKept ??= name;
+          }
+          _autoPaused.remove(name);
+        }
+        for (final name in dead) {
+          final binding = findBinding(name);
+          pair.dropProcess(name);
+          _autoPaused.remove(name);
+          firstGone ??= binding?.displayName ?? name;
+        }
+        bothGone = kept.isEmpty;
+        changed = true;
+      }
+
+      if (!changed) return;
+
+      // 两个程序都没了，这条绑定已经没有意义，连按键一起释放
+      pairs.removeWhere((p) =>
+          (p.a == null || p.a!.isEmpty) && (p.b == null || p.b!.isEmpty));
+      _scheduleSave();
+      if (bothGone) {
+        toast = t('toast.bothAppsGone');
+      } else {
+        toast = t('toast.appGone', {
+          'name': firstGone ?? '',
+          'kept': firstKept ?? '',
+        });
+      }
+      notifyListeners();
+      await applyHotkeys(silent: true);
+      notifyListeners();
+    } finally {
+      _checkingAlive = false;
+    }
   }
 
   // ------------------------------------------------------------ 会话枚举
@@ -741,7 +840,14 @@ class AppState extends ChangeNotifier {
   /// 第一次按：切到 B 并把 B 设为高音预设、A 设为低音预设；
   /// 再按一次：切回 A 并互换，如此往复。
   Future<void> applyPair(KeyPair pair) async {
-    if (!pair.hasTwo) return;
+    if (!pair.hasTwo) {
+      // 程序被关掉后按键还留着，按下去只提示「缺少绑定程序」，不执行切换
+      if (pair.key != null && pair.key!.isValid) {
+        toast = t('toast.pairMissingApp');
+        notifyListeners();
+      }
+      return;
+    }
     final first = findBinding(pair.a!);
     final second = findBinding(pair.b!);
     if (first == null || second == null) return;
@@ -942,7 +1048,8 @@ class AppState extends ChangeNotifier {
       var seq = 0;
       for (final p in pairs) {
         seq++;
-        if (!p.isBound) continue;
+        // 只要按键本身还有效就注册：程序被关掉之后按下去也要能提示「缺少绑定程序」
+        if (p.key == null || !p.key!.isValid) continue;
         final id = hotkeyIdBase + seq * 10 + 1;
         map[id] = p.key!;
         idMap[id] = _HotkeyTarget.pair(p);
