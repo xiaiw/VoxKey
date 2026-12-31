@@ -738,6 +738,20 @@ const Map<String, List<String>> _table = <String, List<String>>{
     '{name} が再起動しました · 音量を元の {v}% に戻しました',
     '{name} 다시 실행됨 · 볼륨을 원래 {v}%로 되돌렸습니다',
   ],
+  'overlay.pairMissingApp': [
+    '缺少绑定程序',
+    '缺少綁定程式',
+    'A bound app is missing',
+    'バインドしたアプリが見つかりません',
+    '바인딩된 앱이 없습니다',
+  ],
+  'overlay.pairMissingHint': [
+    '{key} 现在只剩一个程序 · 请重新选上另一个',
+    '{key} 現在只剩一個程式 · 請重新選上另一個',
+    '{key} has only one app left · pick the other one again',
+    '{key} は残り 1 つのアプリのみ · もう一方を選び直してください',
+    '{key}에 앱이 하나만 남았습니다 · 다른 앱을 다시 선택하세요',
+  ],
   'toast.activateFail': [
     '（窗口切换失败，程序可能已最小化到托盘）',
     '（視窗切換失敗，程式可能已最小化到系統匣）',

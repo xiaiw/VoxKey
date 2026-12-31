@@ -938,6 +938,14 @@ class AppState extends ChangeNotifier {
       if (pair.key != null && pair.key!.isValid) {
         toast = t('toast.pairMissingApp');
         notifyListeners();
+        // 主窗口平时是最小化的，窗口里的提示条根本看不到，
+        // 所以再弹一次屏幕浮窗，保证按下按键有反馈
+        unawaited(
+          NativeBridge.showSwitchOverlay(
+            primary: t('overlay.pairMissingApp'),
+            secondary: t('overlay.pairMissingHint', {'key': pair.keyLabel}),
+          ),
+        );
       }
       return;
     }
